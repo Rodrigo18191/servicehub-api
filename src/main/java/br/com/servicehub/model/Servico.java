@@ -2,9 +2,14 @@ package br.com.servicehub.model;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -13,119 +18,89 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Entidade JPA que representa um serviço oferecido na plataforma ServiceHub.
- * É mapeada para a tabela "servicos" no PostgreSQL.
+ * Serviço oferecido por um prestador (tabela "services").
+ * "Excluir" um serviço significa active = false (exclusão lógica).
  */
 @Entity
-@Table(name = "servicos")
+@Table(name = "services")
 public class Servico {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true, length = 100)
-    private String nome;
+    @Column(nullable = false, length = 150)
+    private String title;
 
-    @Column(length = 500)
-    private String descricao;
+    @Column(columnDefinition = "TEXT")
+    private String description;
 
     @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal preco;
+    private BigDecimal price;
 
+    @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 50)
-    private String categoria;
+    private CategoriaServico category;
 
-    @Column(name = "duracao_minutos")
-    private Integer duracaoMinutos;
+    /** Prestador dono do serviço: sempre o usuário autenticado que o criou (RN04). */
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "provider_id", nullable = false)
+    private Usuario provider;
 
-    @Column(nullable = false)
-    private Boolean ativo = Boolean.TRUE;
+    @Column(name = "is_active", nullable = false)
+    private Boolean active = Boolean.TRUE;
 
-    @Column(name = "criado_em", nullable = false, updatable = false)
-    private LocalDateTime criadoEm;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private LocalDateTime createdAt;
 
-    @Column(name = "atualizado_em", nullable = false)
-    private LocalDateTime atualizadoEm;
+    @Column(name = "updated_at", nullable = false)
+    private LocalDateTime updatedAt;
 
-    /** Executado pelo JPA antes do INSERT. */
     @PrePersist
     protected void aoCriar() {
         LocalDateTime agora = LocalDateTime.now();
-        this.criadoEm = agora;
-        this.atualizadoEm = agora;
-        if (this.ativo == null) {
-            this.ativo = Boolean.TRUE;
+        this.createdAt = agora;
+        this.updatedAt = agora;
+        if (this.active == null) {
+            this.active = Boolean.TRUE;
         }
     }
 
-    /** Executado pelo JPA antes do UPDATE. */
     @PreUpdate
     protected void aoAtualizar() {
-        this.atualizadoEm = LocalDateTime.now();
+        this.updatedAt = LocalDateTime.now();
     }
 
-    public Long getId() {
-        return id;
+    public boolean isAtivo() {
+        return Boolean.TRUE.equals(active);
     }
 
-    public void setId(Long id) {
-        this.id = id;
+    /** O usuário informado é o prestador dono deste serviço? */
+    public boolean pertenceA(Long usuarioId) {
+        return provider != null && provider.getId() != null && provider.getId().equals(usuarioId);
     }
 
-    public String getNome() {
-        return nome;
-    }
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
 
-    public void setNome(String nome) {
-        this.nome = nome;
-    }
+    public String getTitle() { return title; }
+    public void setTitle(String title) { this.title = title; }
 
-    public String getDescricao() {
-        return descricao;
-    }
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
 
-    public void setDescricao(String descricao) {
-        this.descricao = descricao;
-    }
+    public BigDecimal getPrice() { return price; }
+    public void setPrice(BigDecimal price) { this.price = price; }
 
-    public BigDecimal getPreco() {
-        return preco;
-    }
+    public CategoriaServico getCategory() { return category; }
+    public void setCategory(CategoriaServico category) { this.category = category; }
 
-    public void setPreco(BigDecimal preco) {
-        this.preco = preco;
-    }
+    public Usuario getProvider() { return provider; }
+    public void setProvider(Usuario provider) { this.provider = provider; }
 
-    public String getCategoria() {
-        return categoria;
-    }
+    public Boolean getActive() { return active; }
+    public void setActive(Boolean active) { this.active = active; }
 
-    public void setCategoria(String categoria) {
-        this.categoria = categoria;
-    }
-
-    public Integer getDuracaoMinutos() {
-        return duracaoMinutos;
-    }
-
-    public void setDuracaoMinutos(Integer duracaoMinutos) {
-        this.duracaoMinutos = duracaoMinutos;
-    }
-
-    public Boolean getAtivo() {
-        return ativo;
-    }
-
-    public void setAtivo(Boolean ativo) {
-        this.ativo = ativo;
-    }
-
-    public LocalDateTime getCriadoEm() {
-        return criadoEm;
-    }
-
-    public LocalDateTime getAtualizadoEm() {
-        return atualizadoEm;
-    }
+    public LocalDateTime getCreatedAt() { return createdAt; }
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
 }

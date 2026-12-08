@@ -1,6 +1,6 @@
 package br.com.servicehub.exception;
 
-/** Lançada quando uma regra de negócio é violada (ex.: nome duplicado). Vira HTTP 409. */
+/** 409: requisição bem formada que viola uma regra de negócio (type business-rule). */
 public class RegraNegocioException extends RuntimeException {
 
     public RegraNegocioException(String mensagem) {

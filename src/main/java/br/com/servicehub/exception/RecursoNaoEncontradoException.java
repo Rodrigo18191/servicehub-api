@@ -1,6 +1,6 @@
 package br.com.servicehub.exception;
 
-/** Lançada quando o recurso buscado não existe. Vira HTTP 404. */
+/** 404: o recurso não existe (ou não é visível para quem pediu). */
 public class RecursoNaoEncontradoException extends RuntimeException {
 
     public RecursoNaoEncontradoException(String mensagem) {

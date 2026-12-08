@@ -1,20 +1,46 @@
+# docker compose up -d --build  → sobe o PostgreSQL e a API em http://localhost:8090
+# Não precisa de .env: os valores abaixo são padrões de DESENVOLVIMENTO.
+# Em produção, defina as variáveis no ambiente (ou num .env) com valores próprios.
+
 services:
   postgres:
-    image: postgres:16
-    container_name: servicehub-db
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: servicehub
-      POSTGRES_USER: ${DB_USERNAME}
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_USER: ${DB_USERNAME:-servicehub}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-servicehub}
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"
     volumes:
-      - servicehub-data:/var/lib/postgresql/data
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d servicehub"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/servicehub
+      DB_USERNAME: ${DB_USERNAME:-servicehub}
+      DB_PASSWORD: ${DB_PASSWORD:-servicehub}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-servicehub-jwt-secret-troque-em-producao-2026}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@servicehub.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin12345}
+      TZ: America/Sao_Paulo
+    ports:
+      - "8090:8090"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:8090/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
 volumes:
-  servicehub-data:
+  pgdata:

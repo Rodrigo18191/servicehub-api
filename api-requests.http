@@ -1,92 +1,88 @@
-### ServiceHub API - requisições de teste
-### Abra no IntelliJ (HTTP Client) ou no VS Code (extensão "REST Client") e clique em "Send Request".
+### Fluxo completo da ServiceHub API (IntelliJ HTTP Client / VS Code REST Client)
+@base = http://localhost:8090/api/v1
 
-@base = http://localhost:8080/api/servicos
+### 1. API no ar
+GET {{base}}/info
 
-### 1. POST - cadastrar (201 Created + header Location)
-POST {{base}}
+### 2. Cadastrar prestador
+POST {{base}}/auth/register
 Content-Type: application/json
 
-{
-  "nome": "Instalação de chuveiro elétrico",
-  "descricao": "Instalação de chuveiro com troca de resistência e verificação do disjuntor",
-  "preco": 150.00,
-  "categoria": "Elétrica",
-  "duracaoMinutos": 60
-}
+{ "fullName": "João Prestador", "email": "joao@teste.com", "password": "Senha123", "role": "PROVIDER" }
 
-### 2. POST - outro serviço
-POST {{base}}
+### 3. Cadastrar cliente
+POST {{base}}/auth/register
 Content-Type: application/json
 
-{
-  "nome": "Limpeza residencial completa",
-  "descricao": "Limpeza de todos os cômodos, incluindo janelas",
-  "preco": 220.00,
-  "categoria": "Limpeza",
-  "duracaoMinutos": 240
-}
+{ "fullName": "Maria Cliente", "email": "maria@teste.com", "password": "Senha123", "role": "CLIENT" }
 
-### 3. GET - listar todos (200)
-GET {{base}}
-
-### 4. GET - filtrar por categoria (200)
-GET {{base}}?categoria=elétrica
-
-### 5. GET - buscar por id (200)
-GET {{base}}/1
-
-### 6. PUT - atualizar (200)
-PUT {{base}}/1
+### 4. Login do prestador (copie o accessToken para @tokenPrestador)
+POST {{base}}/auth/login
 Content-Type: application/json
 
-{
-  "nome": "Instalação de chuveiro elétrico",
-  "descricao": "Instalação completa, com troca de resistência",
-  "preco": 180.00,
-  "categoria": "Elétrica",
-  "duracaoMinutos": 90
-}
+{ "email": "joao@teste.com", "password": "Senha123" }
 
-### 7. PATCH - desativar (200)
-PATCH {{base}}/1/status
+### 5. Login do cliente (copie o accessToken para @tokenCliente)
+POST {{base}}/auth/login
 Content-Type: application/json
 
-{ "ativo": false }
+{ "email": "maria@teste.com", "password": "Senha123" }
 
-### 8. DELETE - excluir (204)
-DELETE {{base}}/2
+@tokenPrestador = cole-aqui
+@tokenCliente = cole-aqui
 
-### ---------- Cenários de erro ----------
-
-### 9. 400 - validação (nome vazio, preço negativo)
-POST {{base}}
+### 6. Prestador publica serviço
+POST {{base}}/services
+Authorization: Bearer {{tokenPrestador}}
 Content-Type: application/json
 
-{
-  "nome": "",
-  "preco": -10,
-  "categoria": "Elétrica"
-}
+{ "title": "Instalação elétrica residencial", "description": "Tomadas, disjuntores e fiação", "price": 150.00, "category": "ELETRICA" }
 
-### 10. 400 - JSON malformado
-POST {{base}}
+### 7. Listar serviços (público, paginado)
+GET {{base}}/services?category=ELETRICA&page=0&size=20
+
+### 8. Cliente contrata (troque o serviceId)
+POST {{base}}/service-requests
+Authorization: Bearer {{tokenCliente}}
 Content-Type: application/json
 
-{ "nome": "Teste", "preco": "abc" }
+{ "serviceId": 1, "scheduledAt": "2027-01-10T09:00:00", "notes": "Apartamento 302" }
 
-### 11. 400 - id inválido
-GET {{base}}/abc
-
-### 12. 404 - id inexistente
-GET {{base}}/999
-
-### 13. 409 - nome duplicado (rode depois do passo 1)
-POST {{base}}
+### 9. Prestador aceita (depois IN_PROGRESS e COMPLETED)
+PATCH {{base}}/service-requests/1/status
+Authorization: Bearer {{tokenPrestador}}
 Content-Type: application/json
 
-{
-  "nome": "instalação de chuveiro elétrico",
-  "preco": 99.90,
-  "categoria": "Elétrica"
-}
+{ "status": "ACCEPTED" }
+
+### 10. Cliente avalia (só depois de COMPLETED)
+POST {{base}}/service-requests/1/reviews
+Authorization: Bearer {{tokenCliente}}
+Content-Type: application/json
+
+{ "rating": 5, "comment": "Pontual e caprichoso." }
+
+### 11. Avaliações do serviço (público)
+GET {{base}}/services/1/reviews
+
+### --- Erros esperados ---
+
+### 401 sem token
+POST {{base}}/services
+Content-Type: application/json
+
+{ "title": "Teste", "price": 10, "category": "OUTROS" }
+
+### 403 cliente publicando serviço
+POST {{base}}/services
+Authorization: Bearer {{tokenCliente}}
+Content-Type: application/json
+
+{ "title": "Teste", "price": 10, "category": "OUTROS" }
+
+### 409 ordem concluída voltando a PENDING
+PATCH {{base}}/service-requests/1/status
+Authorization: Bearer {{tokenPrestador}}
+Content-Type: application/json
+
+{ "status": "PENDING" }

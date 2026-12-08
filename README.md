@@ -1,146 +1,114 @@
-# ServiceHub API — Checkpoint
+# ServiceHub API
 
-API REST para gerenciar o catálogo de serviços da plataforma **ServiceHub**, desenvolvida com Spring Boot.
+API REST do **ServiceHub**: prestadores publicam serviços, clientes contratam (ordens de serviço),
+o prestador aceita, executa e conclui, e quem contratou avalia. Construída com Spring Boot seguindo o
+Mapa de Construção da disciplina.
 
 **Aluno:** Rodrigo Henrique Toniolli Oliveira
 **Disciplina:** Desenvolvimento Backend com Java (APIs e Web Services)
 
----
+## Como rodar (Docker)
 
-## Tecnologias
+Pré-requisito: Docker Desktop aberto.
 
-| Tecnologia | Uso |
+```bash
+docker compose up -d --build
+```
+
+Sobe o PostgreSQL e a API em **http://localhost:8090**. Não precisa de `.env`: o `docker-compose.yml` tem
+valores padrão de desenvolvimento. Os dados ficam no volume `pgdata` e persistem após
+`docker compose down` / `up`.
+
+| O quê | Onde |
 |---|---|
-| Java 17+ | Linguagem |
-| Spring Boot 4.1.1 | Framework (gerado pelo Spring Initializr) |
-| Spring Web | Endpoints REST |
-| Spring Data JPA / Hibernate | Persistência (ORM) |
-| PostgreSQL | Banco de dados |
-| Bean Validation | Validação dos dados de entrada (respostas 400) |
-| SpringDoc OpenAPI 3.1.1 | Documentação Swagger UI |
-| JUnit 5 + Mockito | Testes unitários da camada Service |
+| API no ar | http://localhost:8090/api/v1/info |
+| Swagger UI | http://localhost:8090/docs |
+| OpenAPI (JSON) | http://localhost:8090/api-docs |
+| Health (Docker) | http://localhost:8090/actuator/health |
+
+Um ADMIN é criado no primeiro startup (`admin@servicehub.local` / `Admin12345` no ambiente de desenvolvimento).
+
+Para parar: `docker compose down` (os dados continuam). Para apagar o banco: `docker compose down -v`.
+
+## Como rodar fora do Docker (IDE)
+
+1. Suba só o banco: `docker compose up -d postgres`
+2. Copie `.env.example` para `.env` e ajuste (o `.env` está no `.gitignore`).
+3. Rode `ServicehubApiApplication` na IDE, ou `./mvnw spring-boot:run` (`mvnw.cmd` no Windows).
+
+## Variáveis de ambiente
+
+| Variável | Uso | Padrão no compose |
+|---|---|---|
+| `DB_URL` | URL JDBC do PostgreSQL | `jdbc:postgresql://postgres:5432/servicehub` |
+| `DB_USERNAME` / `DB_PASSWORD` | Credenciais do banco | `servicehub` / `servicehub` |
+| `JWT_SECRET` | Segredo do JWT (mínimo 32 bytes; sem ele a API não sobe) | segredo de desenvolvimento |
+| `CORS_ALLOWED_ORIGINS` | Origens liberadas, separadas por vírgula | `http://localhost:5173` |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Admin criado no startup | `admin@servicehub.local` / `Admin12345` |
+
+Os padrões do compose são só para desenvolvimento. Em produção, defina valores próprios.
 
 ## Arquitetura
 
-Arquitetura em camadas, cada uma com uma responsabilidade única:
-
 ```
-Cliente (Swagger / Postman)
-      │  HTTP + JSON
+Cliente (Swagger / bancada / Postman)
+      │  HTTP + JSON, Authorization: Bearer <JWT>
       ▼
-Controller   → recebe a requisição, valida o formato (@Valid), devolve o status HTTP
-      │  DTO
-      ▼
-Service      → regras de negócio (existe? nome duplicado?), conversão DTO ↔ entidade
-      │  Entidade
-      ▼
-Repository   → acesso ao banco (Spring Data JPA)
-      ▼
-PostgreSQL
-
-GlobalExceptionHandler (@RestControllerAdvice) → converte exceções em respostas 400/404/409 padronizadas
+Spring Security  → JWT, papéis, CORS; 401/403 em ProblemDetail
+Controller       → rotas /api/v1, @Valid, status HTTP
+Service          → regras de negócio RN01–RN13, dono do recurso, máquina de estados
+Repository       → Spring Data JPA (Specifications para filtros)
+PostgreSQL       → schema criado pelo Flyway (V1–V4), ddl-auto=validate
 ```
 
 ```
 src/main/java/br/com/servicehub
-├── ServicehubApiApplication.java
-├── config/       OpenApiConfig            (metadados do Swagger)
-├── controller/   ServicoController        (endpoints REST)
-├── service/      ServicoService           (regras de negócio)
-├── repository/   ServicoRepository        (JpaRepository)
-├── model/        Servico                  (entidade JPA → tabela "servicos")
-├── dto/          ServicoRequest, ServicoResponse, ServicoStatusRequest
-└── exception/    GlobalExceptionHandler, ErrorResponse,
-                  RecursoNaoEncontradoException, RegraNegocioException
+├── config/       OpenApiConfig, RequestIdFilter (X-Request-Id)
+├── controller/   Auth, Usuario, Servico, OrdemServico, Avaliacao, Info
+├── dto/          records de entrada e saída (nunca entidades na resposta)
+├── exception/    GlobalExceptionHandler (ProblemDetail) e exceções de domínio
+├── model/        Usuario, Servico, OrdemServico, Avaliacao, StatusOrdem (máquina de estados)
+├── repository/   repositórios JPA e filtros (Specification)
+├── security/     SecurityConfig, TokenService, ConversorTokenUsuario, AdminInicial
+└── service/      regras de negócio
 ```
 
-## Endpoints — recurso `Serviço`
+## Endpoints (`/api/v1`)
 
-| Método | Rota | Descrição | Sucesso | Erros |
-|---|---|---|---|---|
-| POST | `/api/servicos` | Cadastrar serviço | **201** + `Location` | 400, 409 |
-| GET | `/api/servicos` | Listar (filtro opcional `?categoria=`) | **200** | — |
-| GET | `/api/servicos/{id}` | Buscar por id | **200** | 400, 404 |
-| PUT | `/api/servicos/{id}` | Atualizar dados | **200** | 400, 404, 409 |
-| PATCH | `/api/servicos/{id}/status` | Ativar / desativar | **200** | 400, 404 |
-| DELETE | `/api/servicos/{id}` | Excluir | **204** | 404 |
+| Método | Rota | Acesso |
+|---|---|---|
+| GET | `/info` | público |
+| POST | `/auth/register` · `/auth/login` | público |
+| GET | `/auth/me` | autenticado |
+| GET | `/users` | ADMIN |
+| GET · PUT | `/users/{id}` | o próprio ou ADMIN |
+| DELETE · PATCH `/role` · PATCH `/active` | `/users/{id}` | ADMIN |
+| GET | `/services` · `/services/{id}` · `/services/{id}/reviews` | público |
+| POST | `/services` | PROVIDER |
+| PUT · DELETE | `/services/{id}` | dono ou ADMIN |
+| POST | `/service-requests` | CLIENT ou PROVIDER |
+| GET | `/service-requests` · `/service-requests/{id}` | participantes ou ADMIN |
+| PATCH | `/service-requests/{id}/status` | conforme a máquina de estados |
+| POST | `/service-requests/{id}/reviews` | quem abriu a ordem |
+| GET | `/reviews/{id}` | público |
 
-### Exemplo de payload (POST / PUT)
+Ciclo da ordem: `PENDING → ACCEPTED → IN_PROGRESS → COMPLETED` (prestador); `CANCELLED` a partir de
+`PENDING` ou `ACCEPTED` (cliente ou prestador). Qualquer outra transição responde 409 `invalid-transition`.
 
-```json
-{
-  "nome": "Instalação de chuveiro elétrico",
-  "descricao": "Instalação de chuveiro com troca de resistência e verificação do disjuntor",
-  "preco": 150.00,
-  "categoria": "Elétrica",
-  "duracaoMinutos": 60
-}
-```
+Erros sempre em `application/problem+json` (RFC 9457), com `type` `urn:servicehub:problem:...`.
 
-### Formato padrão de erro
+O arquivo `api-requests.http` tem o fluxo completo pronto para rodar no IntelliJ ou no VS Code (REST Client).
 
-```json
-{
-  "timestamp": "2026-09-22T19:30:00",
-  "status": 400,
-  "erro": "Bad Request",
-  "mensagem": "Dados inválidos. Verifique os campos informados.",
-  "path": "/api/servicos",
-  "campos": [ { "campo": "preco", "mensagem": "O preço deve ser maior que zero" } ]
-}
-```
+## Testes
 
-## Como rodar
-
-### 1. Pré-requisitos
-- JDK 17 ou superior
-- Docker (para o PostgreSQL)
-- **Não precisa instalar o Maven:** o projeto inclui o Maven Wrapper (`mvnw` / `mvnw.cmd`)
-
-### 2. Configurar as credenciais (`.env`)
-As credenciais do banco não ficam no código nem no Git. Copie o modelo e defina a sua senha:
 ```bash
-cp .env.example .env
-```
-| Variável | Uso |
-|---|---|
-| `DB_USERNAME` | Usuário do PostgreSQL |
-| `DB_PASSWORD` | Senha do PostgreSQL |
-
-O `.env` é lido pelo Docker Compose e pela aplicação (`spring.config.import`) e está no `.gitignore`.
-
-### 3. Subir o banco (PostgreSQL via Docker)
-```bash
-docker compose up -d
-```
-Isso cria o banco `servicehub` na porta 5432, com o usuário e a senha definidos no `.env`.
-As tabelas são criadas automaticamente pelo Hibernate (`ddl-auto=update`).
-Para parar: `docker compose down` (os dados ficam no volume `servicehub-data`).
-
-> **Sem Docker?** Use um PostgreSQL local, rode `CREATE DATABASE servicehub;` e coloque o
-> usuário e a senha dele no `.env`.
-
-### 4. Executar
-Pela IDE: rode a classe `ServicehubApiApplication`.
-
-Pelo terminal:
-```bash
-# Windows
-mvnw.cmd spring-boot:run
-# Linux / Mac
-./mvnw spring-boot:run
+./mvnw test        # mvnw.cmd test no Windows
 ```
 
-### 5. Acessar
-- **Swagger UI:** http://localhost:8080/swagger-ui.html
-- OpenAPI (JSON): http://localhost:8080/v3/api-docs
+Testes unitários das regras de negócio (JUnit 5 + Mockito), com o código da regra no `@DisplayName`
+(RN01–RN13). Não precisam de banco. O GitHub Actions roda `mvn verify` a cada push.
 
-O arquivo `api-requests.http` tem todas as requisições (sucesso e erro) prontas para executar no
-IntelliJ ou no VS Code (extensão REST Client).
+## Documentação do projeto
 
-### Testes
-```bash
-mvnw.cmd test      # Windows
-./mvnw test        # Linux / Mac
-```
-Os testes unitários do `ServicoService` usam Mockito e **não precisam de banco**.
+- `docs/diagnostico.md`: comparação entre o checkpoint e o Mapa (etapa 1).
+- `docs/adr/`: decisões técnicas (problema → decisão → consequência).
